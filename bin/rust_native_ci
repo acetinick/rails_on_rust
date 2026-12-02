@@ -25,11 +25,13 @@ case "$1" in
     ;;
   railties|rack-2|rack-3.0|rack-head)
     bundle exec rake activerecord:db:rebuild
+    status=0
     if [[ $1 == rack-* ]]; then
-      run_rake_suites actionpack:test railties:test
-    else
-      bundle exec rake railties:test
+      bundle exec rake actionpack:test || status=1
     fi
+    # Rails' CI supplies a terminal, which the IRB prompt tests expect.
+    TERM=xterm-256color script --quiet --return --command 'bundle exec rake railties:test' /dev/null || status=1
+    exit "$status"
     ;;
   mariadb|mysql-5.7)
     bundle exec rake activerecord:db:mysql:rebuild

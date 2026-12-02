@@ -96,8 +96,12 @@ jobs:
       - uses: ruby/setup-ruby@v1
         with:
           ruby-version: ${{ matrix.ruby }}
-          bundler-cache: true
+          bundler-cache: ${{ matrix.suite != 'railties' && !startsWith(matrix.suite, 'rack-') }}
           cache-version: ${{ matrix.rack || 'default' }}
+      # Some Railties tests launch generated apps outside the framework bundle.
+      - name: Install gems for isolated app tests
+        if: matrix.suite == 'railties' || startsWith(matrix.suite, 'rack-')
+        run: bundle install --jobs 4
       - name: Build and verify the Rust extension
         run: |
           bin/rust_native_build
