@@ -1688,6 +1688,51 @@ class BasicsTest < ActiveRecord::TestCase
     assert_equal topic.written_on, topic.written_copy
   end
 
+  def test_loading_uses_the_adapter_result_column_types
+    result_class = Class.new(ActiveRecord::Result) do
+      def column_types
+        { "score" => ActiveRecord::Type::Integer.new }
+      end
+    end
+    result = result_class.new(["score"], [["17"]])
+    wrapper = Struct.new(:result) do
+      delegate :empty?, :length, :includes_column?, :indexed_rows, :column_types, to: :result
+    end
+
+    assert_equal 17, Topic._load_from_sql(result).first.score
+    assert_equal 17, Topic._load_from_sql(wrapper.new(result)).first.score
+  end
+
+  def test_loading_passes_positional_and_unknown_types_to_a_custom_sti_instantiator
+    model = Class.new(Topic) do
+      def self.instantiate(attributes, column_types)
+        column_types
+      end
+    end
+    string = ActiveRecord::Type::String.new
+    integer = ActiveRecord::Type::Integer.new
+    result = ActiveRecord::Result.new(["type", "score"], [[nil, "17"]], [string, integer])
+
+    types = model._load_from_sql(result).first
+    assert_equal({ 0 => string, 1 => integer, "score" => integer }, types)
+    assert_not_predicate types, :frozen?
+  end
+
+  def test_loading_passes_positional_types_to_a_custom_homogeneous_instantiator
+    model = Class.new(Topic) do
+      def self.instantiate_instance_of(klass, attributes, column_types)
+        column_types
+      end
+      private_class_method :instantiate_instance_of
+    end
+    integer = ActiveRecord::Type::Integer.new
+    result = ActiveRecord::Result.new(["id"], [[1]], [integer])
+
+    types = model._load_from_sql(result).first
+    assert_equal({ 0 => integer }, types)
+    assert_not_predicate types, :frozen?
+  end
+
   if current_adapter?(:PostgreSQLAdapter)
     def test_column_types_on_queries_on_postgresql
       result = ActiveRecord::Base.lease_connection.exec_query("SELECT 1 AS test")

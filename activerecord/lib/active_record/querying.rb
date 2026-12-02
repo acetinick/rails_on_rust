@@ -83,7 +83,8 @@ module ActiveRecord
     def _load_from_sql(result_set, &block) # :nodoc:
       return [] if result_set.empty?
 
-      column_types = result_set.column_types_except(attribute_types)
+      has_inheritance_column = result_set.includes_column?(inheritance_column)
+      column_types = column_types_for_instantiation(result_set, has_inheritance_column)
 
       message_bus = ActiveSupport::Notifications.instrumenter
 
@@ -93,7 +94,7 @@ module ActiveRecord
       }
 
       message_bus.instrument("instantiation.active_record", payload) do
-        if result_set.includes_column?(inheritance_column)
+        if has_inheritance_column
           result_set.indexed_rows.map { |record| instantiate(record, column_types, &block) }
         else
           # Instantiate a homogeneous set
@@ -126,5 +127,18 @@ module ActiveRecord
         c.select_value(sanitize_sql(sql), "#{name} Count", async: true).then(&:to_i)
       end
     end
+
+    private
+      def column_types_for_instantiation(result_set, has_inheritance_column)
+        if result_set.is_a?(Result) && result_set.method(:column_types).owner == Result &&
+            method(:instantiate_instance_of).owner == Persistence::ClassMethods &&
+            (!has_inheritance_column || method(:instantiate).owner == Persistence::ClassMethods)
+          result_set.column_types_except(attribute_types)
+        else
+          # Custom adapters and instantiation hooks can use positional types as well as names.
+          types = result_set.column_types
+          types.empty? ? types : types.reject { |key, _| attribute_types.key?(key) }
+        end
+      end
   end
 end
