@@ -30,6 +30,12 @@ jobs:
           ruby-version: ruby
           bundler-cache: true
 
+      - name: Build the checkout's Rust extension
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libclang-dev
+          bin/rust_native_build
+
       - name: Generate rails app sqlite3
         run: bundle exec railties/exe/rails new myapp_sqlite --database="sqlite3" --dev --devcontainer
 

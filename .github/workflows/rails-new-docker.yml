@@ -22,23 +22,28 @@ jobs:
       with:
         ruby-version: ruby
         bundler-cache: true
+    - name: Build the checkout's Rust extension
+      run: |
+        sudo apt-get update
+        sudo apt-get install -y --no-install-recommends libclang-dev
+        bin/rust_native_build
     - name: Generate --dev app
       run: |
-        bundle exec railties/exe/rails new $APP_PATH --dev
+        bundle exec railties/exe/rails new "$APP_PATH" --dev
     - name: Build image
       run: |
-        podman build -t $APP_NAME \
-        -v $(pwd):$(pwd) \
-        -f ./$APP_PATH/Dockerfile \
-        ./$APP_PATH
+        podman build -t "$APP_NAME" \
+        -v "$PWD:$PWD" \
+        -f "./$APP_PATH/Dockerfile" \
+        "./$APP_PATH"
     - name: Run container
       run: |
-        podman run --name $APP_NAME \
+        podman run --name "$APP_NAME" \
         --user root \
-        -v $(pwd):$(pwd) \
+        -v "$PWD:$PWD" \
         -e SECRET_KEY_BASE_DUMMY=1 \
         -e DATABASE_URL=sqlite3:storage/production.sqlite3 \
-        -p 3000:3000 $APP_NAME &
+        -p 3000:3000 "$APP_NAME" &
     - name: Test container
       run: ruby -r ./.github/workflows/scripts/test-container.rb
 

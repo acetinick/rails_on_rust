@@ -111,14 +111,18 @@ jobs:
         run: bin/rust_native_ci "$SUITE"
 
   git-install:
-    name: Rails app from the fork's Git source
+    name: Rails app from Git (Ruby ${{ matrix.ruby }})
     runs-on: ubuntu-24.04
     timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        ruby: ['3.2', '4.0']
     steps:
       - uses: actions/checkout@v6
       - uses: ruby/setup-ruby@v1
         with:
-          ruby-version: '4.0'
+          ruby-version: ${{ matrix.ruby }}
       - name: Install native build dependencies
         run: |
           sudo apt-get update
