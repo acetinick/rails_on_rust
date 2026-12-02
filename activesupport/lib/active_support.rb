@@ -26,6 +26,7 @@
 require "securerandom"
 require "active_support/dependencies/autoload"
 require "active_support/version"
+require "active_support/rust_native"
 require "active_support/deprecator"
 require "active_support/logger"
 require "active_support/broadcast_logger"

@@ -1,5 +1,7 @@
 # frozen_string_literal: true
 
+require "active_support/core_ext/object/blank"
+
 module ActiveModel
   module Type
     # = Active Model \Integer \Type
@@ -63,6 +65,22 @@ module ActiveModel
         return if value.blank?
         value.to_i
       end
+
+      # For these input classes the stock deserializer returns its input unchanged.
+      def self.native_identity_deserializers?(types) # :nodoc:
+        ::Integer.instance_method(:blank?) == INTEGER_BLANK &&
+          ::Integer.instance_method(:to_i) == INTEGER_TO_I &&
+          NilClass.instance_method(:blank?) == NIL_BLANK &&
+          types.all? { |type| type.is_a?(self) && type.public_method(:deserialize).unbind == DESERIALIZE }
+      rescue NameError
+        false
+      end
+
+      DESERIALIZE = instance_method(:deserialize)
+      INTEGER_BLANK = ::Integer.instance_method(:blank?)
+      INTEGER_TO_I = ::Integer.instance_method(:to_i)
+      NIL_BLANK = NilClass.instance_method(:blank?)
+      private_constant :DESERIALIZE, :INTEGER_BLANK, :INTEGER_TO_I, :NIL_BLANK
 
       def serialize(value)
         case value

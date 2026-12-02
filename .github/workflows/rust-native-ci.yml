@@ -30,7 +30,6 @@ jobs:
           - { ruby: '4.0', suite: lint }
     continue-on-error: ${{ matrix.experimental == true }}
     env:
-      BUNDLE_WITHOUT: ${{ matrix.suite != 'lint' && 'doc:mdl' || '' }}
       RACK: ${{ matrix.rack || '~> 3.0' }}
       MYSQL_HOST: 127.0.0.1
       PGHOST: 127.0.0.1
@@ -110,3 +109,22 @@ jobs:
           RAILS_ENV: test
           RACK_ENV: test
         run: bin/rust_native_ci "$SUITE"
+
+  git-install:
+    name: Rails app from the fork's Git source
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v6
+      - uses: ruby/setup-ruby@v1
+        with:
+          ruby-version: '4.0'
+      - name: Install native build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libclang-dev libsqlite3-dev
+      - name: Install the fork and run a generated app
+        env:
+          RAILS_GIT_SOURCE: ${{ github.server_url }}/${{ github.repository }}.git
+          RAILS_GIT_REF: ${{ github.sha }}
+        run: bin/rust_native_ci git-install

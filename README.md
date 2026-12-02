@@ -1,43 +1,42 @@
 # rust_native
 
-rust_native is a Rails 8.1.4.1 fork that uses Rust for selected framework internals.
-It accelerates Active Record's conversion of array-backed query results to Ruby
-hashes and Active Support's `underscore` inflection for ASCII names with default
-acronym rules. Applications use the standard Rails DSL, generators, and database
-adapters.
+rust_native is a Rails 8.1.4.1 fork with a required Rust extension. It accelerates
+Active Record's conversion of query results to hashes and integer `pluck`
+projections, as well as Active Support's ASCII `underscore` inflection.
+Applications use the standard Rails DSL, generators, and database adapters.
 
 ## Use rust_native in a Rails app
 
-Point the application's `Gemfile` at this checkout and run `bundle install`.
+Set the application's Rails source in its `Gemfile` and run `bundle install`.
+Bundler builds the extension for the app's Ruby when installing from GitHub.
 
 ```ruby
-gem "rails", path: "/path/to/rust_native"
+gem "rails", github: "acetinick/rust_native", branch: "rust-native"
 ```
 
-Build the optional extension from the checkout with the same CRuby used by the
-app. The build supports macOS and Linux and requires CRuby 3.2 or newer, Rust 1.85
-or newer, and libclang. Set `LIBCLANG_PATH` to the directory containing libclang
-if the build cannot find it.
+The build requires CRuby 3.2 or newer, Rust 1.85 or newer, and libclang. Set
+`LIBCLANG_PATH` to the directory containing libclang if the build cannot find it.
+For a local `path:` dependency or framework development, build the extension
+from this checkout with the same CRuby used by the app.
 
 ```sh
 bin/rust_native_build
 ```
 
-Rails automatically loads the extension for the matching Ruby ABI and architecture.
-The Ruby implementations handle small results, custom row objects, custom
-acronyms, other string encodings, and installations without the extension. Set
-`RUST_NATIVE=0` to disable the extension or `RUST_NATIVE=1` to require it on
-CRuby and surface load errors.
+Rails loads the required extension at startup. The individual native paths
+use Rails' Ruby implementations for inputs that need custom Ruby behavior,
+including custom deserializers and configured acronym rules.
 
 ## Measure the native paths
 
-From the rust_native checkout, install the development dependencies and run both
-commands with the same Ruby and YJIT settings. The script prints median timings
-for fresh result conversion, an in-memory SQLite query, and inflection.
+From the checkout, install the development dependencies and build the extension.
+The benchmark compares this checkout with upstream Rails 8.1.4.1 in separate
+processes and reports median timings. It measures database projections, model
+loading and attribute reads, a routed JSON request, and inflection. Use `--filter`
+to select workloads or `--json` to include allocation counts and raw samples.
 
 ```sh
-RUST_NATIVE=0 bundle exec ruby --yjit bin/rust_native_benchmark
-RUST_NATIVE=1 bundle exec ruby --yjit bin/rust_native_benchmark
+bundle exec ruby --yjit bin/rust_native_benchmark --compare
 ```
 
 ## Welcome to Rails

@@ -153,6 +153,32 @@ module ActiveRecord
       assert_equal [[1.1, 2.2], [3.3, 4.4]], result.cast_values("col1" => Type::Float.new)
     end
 
+    test "cast_values preserves native integer values and copies each projected row" do
+      type = Type::Integer.new
+      large_integer = 2**80
+      rows = Array.new(32) { [large_integer, nil] }
+      rows << [1]
+      result = Result.new(%w(first second), rows, [type, type])
+
+      projected = result.cast_values
+      assert_equal rows, projected
+      assert_same large_integer, projected.first.first
+      assert_not_same rows.first, projected.first
+      projected.first[0] = 0
+      assert_equal large_integer, rows.first.first
+    end
+
+    test "cast_values handles integer strings and custom deserializers in large results" do
+      rows = Array.new(32) { [2] } << ["9"] << []
+      type = Type::Integer.new
+      result = Result.new(["amount"], rows, [type])
+      assert_equal Array.new(32, 2) + [9, nil], result.cast_values
+
+      custom_type = Type::Integer.new
+      custom_type.define_singleton_method(:deserialize) { |value| "custom #{value}" }
+      assert_equal Array.new(32, "custom 2") + ["custom 9", "custom "], result.cast_values([custom_type])
+    end
+
     test "each when two columns have the same name" do
       result = Result.new(["foo", "foo"], [
         ["col 1", "col 2"],

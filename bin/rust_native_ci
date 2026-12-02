@@ -1,35 +1,46 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
+run_rake_suites() {
+  local failed=0
+  for task in "$@"; do
+    bundle exec rake "$task" || failed=1
+  done
+  return "$failed"
+}
+
 case "$1" in
   frameworks)
     bundle exec rake activerecord:db:postgresql:rebuild
-    bundle exec rake actioncable:test actionmailbox:test actionmailer:test actionpack:test \
-      actiontext:test actionview:test activejob:test activemodel:test activestorage:test activesupport:test
-    (cd guides && bundle exec rake test)
+    status=0
+    run_rake_suites actioncable:test actionmailbox:test actionmailer:test actionpack:test \
+      actiontext:test actionview:test activejob:test activemodel:test activestorage:test activesupport:test || status=1
+    (cd guides && bundle exec rake test) || status=1
+    exit "$status"
     ;;
   databases)
     bundle exec rake activerecord:db:rebuild
-    bundle exec rake activerecord:mysql2:test activerecord:trilogy:test activerecord:postgresql:test activerecord:sqlite3:test \
+    run_rake_suites activerecord:mysql2:test activerecord:trilogy:test activerecord:postgresql:test activerecord:sqlite3:test \
       activerecord:mysql2:integration activerecord:trilogy:integration activerecord:postgresql:integration activerecord:sqlite3:integration
     ;;
   railties|rack-2|rack-3.0|rack-head)
     bundle exec rake activerecord:db:rebuild
     if [[ $1 == rack-* ]]; then
-      bundle exec rake actionpack:test
+      run_rake_suites actionpack:test railties:test
+    else
+      bundle exec rake railties:test
     fi
-    bundle exec rake railties:test
     ;;
   mariadb|mysql-5.7)
     bundle exec rake activerecord:db:mysql:rebuild
-    bundle exec rake activerecord:mysql2:test activerecord:trilogy:test
+    run_rake_suites activerecord:mysql2:test activerecord:trilogy:test
     ;;
   mysql-prepared)
     export MYSQL_PREPARED_STATEMENTS=true
     bundle exec rake activerecord:db:mysql:rebuild activerecord:mysql2:test
     ;;
   sqlite-memory)
-    bundle exec rake activerecord:sqlite3_mem:test activerecord:sqlite3_mem:integration
+    run_rake_suites activerecord:sqlite3_mem:test activerecord:sqlite3_mem:integration
     ;;
   activejob-integration)
     bundle exec rake activejob:integration
@@ -41,12 +52,41 @@ case "$1" in
     bundle exec rake test:integration
     ;;
   lint)
-    cargo fmt --manifest-path rust_native/Cargo.toml --check
-    cargo clippy --locked --manifest-path rust_native/Cargo.toml -- -D warnings
+    manifest=activesupport/ext/active_support/rust_native/Cargo.toml
+    cargo fmt --manifest-path "$manifest" --check
+    cargo clippy --locked --manifest-path "$manifest" -- -D warnings
     bundle exec rubocop --parallel
     bundle exec tools/railspect changelogs .
     bundle exec tools/railspect configuration .
     (cd guides && bundle exec rake guides:lint)
+    ;;
+  git-install)
+    cd "$(mktemp -d)"
+    cat > Gemfile <<'RUBY'
+source "https://rubygems.org"
+
+gem "rails", git: ENV.fetch("RAILS_GIT_SOURCE"), ref: ENV.fetch("RAILS_GIT_REF")
+gem "sqlite3", ">= 2.1"
+gem "propshaft"
+gem "puma"
+RUBY
+    bundle config set --local path "$PWD/bundle"
+    bundle install
+    bundle exec rails new demo --minimal --skip-bundle --skip-git --skip-docker
+    cp Gemfile Gemfile.lock demo/
+    cp -R .bundle demo/
+    cd demo
+    bundle exec ruby bin/rails generate model Post title:string
+    bundle exec ruby bin/rails db:migrate
+    bundle exec ruby bin/rails runner - <<'RUBY'
+abort "Rust extension unavailable" unless ActiveSupport::RustNative.available?
+
+Post.insert_all!(32.times.map { |i| { title: "Post #{i}" } })
+result = Post.with_connection { |db| db.select_all("SELECT title FROM posts ORDER BY id") }
+abort "Incorrect Rails query result" unless result.to_a.last.fetch("title") == "Post 31"
+abort "Incorrect inflection" unless "HTML5Page".underscore == "html5_page"
+puts "Rails #{Rails.version} generated app ran with the bundled Rust extension"
+RUBY
     ;;
   *)
     printf 'Unknown CI suite: %s\n' "$1" >&2

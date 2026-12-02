@@ -1,49 +1,219 @@
 #!/usr/bin/env ruby
 # frozen_string_literal: true
 
-require "active_record"
-require "active_support/inflector"
+require "json"
+require "optparse"
+require "rbconfig"
 
-native = ActiveSupport::RustNative.available?
-yjit = defined?(RubyVM::YJIT) && RubyVM::YJIT.enabled?
-puts "#{RUBY_DESCRIPTION} | Rust #{native ? 'enabled' : 'disabled'} | YJIT #{yjit ? 'enabled' : 'disabled'}"
+def median(values)
+  sorted = values.sort
+  middle = sorted.length / 2
+  sorted.length.odd? ? sorted[middle] : (sorted[middle - 1] + sorted[middle]) / 2.0
+end
 
-def measure(label, iterations, &work)
-  [iterations / 5, 200].min.times(&work)
+def measure(iterations, &work)
+  [[iterations / 5, 50].max, 200].min.times(&work)
   samples = Array.new(5) do
     GC.start
+    allocations = GC.stat(:total_allocated_objects)
     start = Process.clock_gettime(Process::CLOCK_MONOTONIC)
     iterations.times(&work)
-    (Process.clock_gettime(Process::CLOCK_MONOTONIC) - start) * 1_000_000 / iterations
+    elapsed = Process.clock_gettime(Process::CLOCK_MONOTONIC) - start
+    [(elapsed * 1_000_000) / iterations, (GC.stat(:total_allocated_objects) - allocations).fdiv(iterations)]
   end
-  printf "%<label>-44s %<time>9.2f µs/op\n", label: label, time: samples.sort.fetch(2)
+  time, allocations = samples.transpose.map { |values| median(values) }
+  { microseconds: time, allocations: allocations }
+end
+
+options = {}
+OptionParser.new do |parser|
+  parser.banner = "Usage: bin/rust_native_benchmark [--compare [REF]] [--filter REGEXP]"
+  parser.on("--compare [REF]", "Compare with an upstream Git ref (default: v8.1.4.1)") do |ref|
+    options[:compare] = ref || "v8.1.4.1"
+  end
+  parser.on("--filter REGEXP", Regexp, "Run only matching workloads") { |pattern| options[:filter] = pattern }
+  parser.on("--json", "Write timings and allocations as JSON") { options[:json] = true }
+end.parse!
+abort "Unexpected arguments: #{ARGV.join(' ')}" unless ARGV.empty?
+
+yjit = defined?(RubyVM::YJIT) && RubyVM::YJIT.enabled?
+if ref = options[:compare]
+  require "bundler"
+  require "open3"
+  require "tmpdir"
+
+  checkout = File.expand_path("..", __dir__)
+  revision, status = Open3.capture2("git", "-C", checkout, "rev-parse", "--verify", "--end-of-options", "#{ref}^{commit}")
+  abort "Missing benchmark baseline Git ref #{ref}" unless status.success?
+  revision = revision.strip
+
+  args = [RbConfig.ruby]
+  args << (yjit ? "--yjit" : "--disable-yjit") if defined?(RubyVM::YJIT)
+  args.push("-rbundler/setup", File.expand_path(__FILE__), "--json")
+  args.push("--filter", options[:filter].to_s) if options[:filter]
+
+  bundle_environment = {
+    "BUNDLE_WITHOUT" => Bundler.settings[:without].join(":"),
+    "BUNDLE_WITH" => Bundler.settings[:with].join(":"),
+    "BUNDLE_APP_CONFIG" => nil,
+  }
+  if path = Bundler.settings[:path]
+    bundle_environment["BUNDLE_PATH"] = File.expand_path(path, Bundler.root)
+  end
+
+  runs = { "upstream" => [], "native" => [] }
+  Dir.mktmpdir("rust-native-benchmark") do |directory|
+    baseline = File.join(directory, "rails")
+    archive = File.join(directory, "rails.tar")
+    Dir.mkdir(baseline)
+    system("git", "-C", checkout, "archive", "--format=tar", "--output", archive, revision, exception: true)
+    system("tar", "-xf", archive, "-C", baseline, exception: true)
+
+    # Alternate order to limit timing drift, and load each checkout with its own bundle.
+    %w(upstream native native upstream).each do |mode|
+      source = mode == "native" ? checkout : baseline
+      environment = bundle_environment.merge("BUNDLE_GEMFILE" => File.join(source, "Gemfile"))
+      output, status = Bundler.with_unbundled_env do
+        Open3.capture2(environment, *args, chdir: source)
+      end
+      abort "Benchmark failed for #{mode}" unless status.success?
+      sample = JSON.parse(output)
+      expected_path = File.join(source, "activerecord")
+      unless sample.fetch("native") == (mode == "native") && sample.fetch("yjit") == yjit &&
+          File.identical?(sample.fetch("active_record_path"), expected_path)
+        abort "Benchmark process used an unexpected Rails checkout, native extension, or YJIT mode"
+      end
+      runs.fetch(mode) << sample
+    end
+  end
+
+  if options[:json]
+    puts JSON.generate(baseline: revision, runs: runs)
+  else
+    ruby_runs, rust_runs = runs.values.map { |samples| samples.map { |sample| sample.fetch("workloads") } }
+    puts "#{RUBY_DESCRIPTION} | YJIT #{yjit ? 'enabled' : 'disabled'}"
+    puts "Rails #{ref} (#{revision[0, 12]}) vs this checkout | medians from alternating processes"
+    printf "%-55s %12s %12s %12s\n", "Workload", "Rails µs/op", "Fork µs/op", "Time saved"
+    ruby_runs.first.each_key do |label|
+      ruby_time = median(ruby_runs.map { |run| run.fetch(label).fetch("microseconds") })
+      rust_time = median(rust_runs.map { |run| run.fetch(label).fetch("microseconds") })
+      printf "%-55s %12.2f %12.2f %+11.1f%%\n", label, ruby_time, rust_time, (1 - rust_time / ruby_time) * 100
+    end
+  end
+  exit
+end
+
+require "active_record"
+require "active_support/inflector"
+require "action_controller/api"
+require "rack/mock"
+
+module RustNativeBenchmark
+  class Product < ActiveRecord::Base
+    self.table_name = "rust_native_benchmark_products"
+
+    scope :catalog_page, -> { where(active: true).order(published_at: :desc, id: :desc).limit(100) }
+  end
+
+  class ProductsController < ActionController::API
+    def index
+      render json: Product.catalog_page
+    end
+  end
+end
+
+native = defined?(ActiveSupport::RustNative) && ActiveSupport::RustNative.respond_to?(:hash_rows) &&
+  ActiveSupport::RustNative.method(:hash_rows).source_location.nil?
+results = {}
+benchmark = lambda do |label, iterations, &work|
+  next if options[:filter] && !options[:filter].match?(label)
+
+  results[label] = measure(iterations, &work)
 end
 
 [[1, 8], [16, 8], [1_000, 4], [1_000, 12], [1_000, 32]].each do |row_count, width|
   columns = Array.new(width) { |index| "column_#{index}".freeze }.freeze
   rows = Array.new(row_count) { |row| Array.new(width) { |column| row + column } }
-  measure("Result#to_a (#{row_count} rows × #{width} columns)", 200_000 / row_count) do
+  benchmark.call("Result#to_a (#{row_count} rows × #{width} columns)", 200_000 / row_count) do
     ActiveRecord::Result.new(columns, rows).to_a
   end
 end
 
 ActiveRecord::Base.establish_connection(adapter: "sqlite3", database: ":memory:")
 ActiveRecord::Base.with_connection do |connection|
-  connection.execute("CREATE TABLE rust_native_benchmark (id INTEGER, name TEXT, score INTEGER, active INTEGER)")
-  connection.execute(<<~SQL)
-    WITH RECURSIVE seq(id) AS (SELECT 1 UNION ALL SELECT id + 1 FROM seq WHERE id < 1000)
-    INSERT INTO rust_native_benchmark SELECT id, 'name-' || id, id * 2, id % 2 FROM seq
-  SQL
-
-  measure("SQLite SELECT + Result#to_a (1,000 rows)", 150) do
-    connection.select_all("SELECT id, name, score, active FROM rust_native_benchmark").to_a
+  connection.create_table(RustNativeBenchmark::Product.table_name) do |table|
+    table.string :name, null: false
+    table.string :sku, null: false
+    table.string :category, null: false
+    table.integer :stock, null: false
+    table.boolean :active, null: false
+    table.decimal :price, precision: 9, scale: 2, null: false
+    table.datetime :published_at, null: false
+    table.text :description, null: false
+    table.json :metadata, null: false
+    table.timestamps null: false
+    table.index [:active, :published_at, :id]
   end
 end
 
+product = RustNativeBenchmark::Product
+published_at = Time.utc(2025, 1, 1)
+product.insert_all!(Array.new(1_000) do |index|
+  {
+    name: "Product #{index}", sku: "SKU-#{index}", category: "Category #{index % 10}", stock: index % 20,
+    active: index.even?, price: "#{9 + index % 50}.95", published_at: published_at + index * 3600,
+    description: "Catalog description for product #{index}", metadata: { featured: index % 10 == 0 },
+    created_at: published_at, updated_at: published_at,
+  }
+end)
+product.define_attribute_methods
+
+# Build each relation in the timed block so it issues a fresh query and materializes new objects.
+ActiveRecord::Base.uncached do
+  ActiveRecord::Base.with_connection do |connection|
+    sql = "SELECT id, name, stock, active FROM rust_native_benchmark_products ORDER BY id"
+    benchmark.call("SQLite SELECT + Result#to_a (1,000 rows)", 150) { connection.select_all(sql).to_a }
+  end
+
+  benchmark.call("Active Record load (1,000 full models)", 100) { product.order(:id).to_a }
+  benchmark.call("Active Record load (1,000 projected models)", 100) do
+    product.select(:id, :name, :stock, :price).order(:id).to_a
+  end
+  benchmark.call("Active Record pluck (1,000 rows × 2 integers)", 150) do
+    product.order(:id).pluck(:id, :stock)
+  end
+  benchmark.call("Active Record load + 4 field reads (1,000 models)", 100) do
+    product.order(:id).map { |record| [record.id, record.name, record.stock, record.price] }
+  end
+  benchmark.call("Active Record load + attributes (1,000 models)", 50) do
+    product.order(:id).map(&:attributes)
+  end
+
+  routes = ActionDispatch::Routing::RouteSet.new
+  routes.draw { get "/products", to: RustNativeBenchmark::ProductsController.action(:index) }
+  requests = Rack::MockRequest.new(routes)
+  response = requests.get("/products")
+  catalog = JSON.parse(response.body)
+  abort "Invalid catalog response" unless response.status == 200 && catalog.length == 100 && catalog.first.fetch("name") == "Product 998"
+  benchmark.call("GET /products (100 models + JSON)", 150) { requests.get("/products") }
+end
+
 names = %w[Account App::Billing::InvoiceLine HTML5Parser Admin::SSLError]
-measure("Inflector.underscore (4 CamelCase names)", 100_000) do
+benchmark.call("Inflector.underscore (4 CamelCase names)", 100_000) do
   names.each { |name| ActiveSupport::Inflector.underscore(name) }
 end
-measure("Inflector.underscore (snake_case)", 400_000) do
+benchmark.call("Inflector.underscore (snake_case)", 400_000) do
   ActiveSupport::Inflector.underscore("already_underscored")
+end
+
+abort "No matching workloads" if results.empty?
+if options[:json]
+  puts JSON.generate(ruby: RUBY_DESCRIPTION, native: !!native, yjit: yjit, workloads: results,
+    active_record_path: Gem.loaded_specs.fetch("activerecord").full_gem_path)
+else
+  puts "#{RUBY_DESCRIPTION} | Rust #{native ? 'enabled' : 'disabled'} | YJIT #{yjit ? 'enabled' : 'disabled'}"
+  results.each do |label, sample|
+    printf "%<label>-55s %<time>9.2f µs/op %<allocations>10.1f objects/op\n",
+      label: label, time: sample.fetch(:microseconds), allocations: sample.fetch(:allocations)
+  end
 end

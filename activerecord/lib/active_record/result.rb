@@ -199,7 +199,8 @@ module ActiveRecord
           column_type(columns.first, 0, type_overrides)
         end
 
-        rows.map do |(value)|
+        data = rows
+        native_integer_cast(data, type, scalar: true) || data.map do |(value)|
           type.deserialize(value)
         end
       else
@@ -209,7 +210,8 @@ module ActiveRecord
           columns.map.with_index { |name, i| column_type(name, i, type_overrides) }
         end
 
-        rows.map do |values|
+        data = rows
+        native_integer_cast(data, types, scalar: false) || data.map do |values|
           Array.new(values.size) { |i| types[i].deserialize(values[i]) }
         end
       end
@@ -248,6 +250,14 @@ module ActiveRecord
     end
 
     private
+      def native_integer_cast(data, types, scalar:)
+        return unless ActiveSupport::RustNative.available?
+
+        ActiveSupport::RustNative.cast_integer_rows(data, types, scalar) do
+          defined?(Type::Integer) && Type::Integer.native_identity_deserializers?(scalar ? [types] : types)
+        end
+      end
+
       def column_type(name, index, type_overrides)
         if type_overrides
           type_overrides.fetch(name) do

@@ -22,7 +22,7 @@ end
 root = File.expand_path("..", __dir__)
 abi = File.join(config.fetch("ruby_version"), config.fetch("arch"))
 target = File.join(root, "tmp/rust_native", abi)
-manifest = File.join(root, "rust_native/Cargo.toml")
+manifest = File.join(root, "activesupport/ext/active_support/rust_native/Cargo.toml")
 destination = File.join(root, "activesupport/lib/active_support/rust_native", abi)
 
 system({ "RUBY" => RbConfig.ruby }, "cargo", "rustc", "--locked", "--release", "--manifest-path", manifest,
