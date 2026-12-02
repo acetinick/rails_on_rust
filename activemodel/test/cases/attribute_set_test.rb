@@ -148,6 +148,44 @@ module ActiveModel
       assert_equal({ last: 2, first: 1, null: nil }, attributes.to_h)
     end
 
+    module OverrideAttributeLookup
+      def [](name)
+        attribute = super
+        if name == :hidden
+          Attribute.uninitialized(name, attribute.type)
+        else
+          attribute.with_cast_value(3)
+        end
+      end
+    end
+
+    test "hash-backed subclasses can override attribute lookup" do
+      type = Type::Integer.new
+      set_class = Class.new(AttributeSet) { include OverrideAttributeLookup }
+      attributes = set_class.new({
+        visible: Attribute.from_database(:visible, "1", type),
+        hidden: Attribute.from_database(:hidden, "2", type),
+      })
+
+      assert_equal [:visible], attributes.keys
+      assert attributes.key?(:visible)
+      assert_not attributes.key?(:hidden)
+      assert_equal({ visible: 3 }, attributes.to_hash)
+      assert_equal({ visible: 3 }, attributes.to_h)
+    end
+
+    test "lazy subclasses can override attribute lookup" do
+      type = Type::Integer.new
+      set_class = Class.new(LazyAttributeSet) { include OverrideAttributeLookup }
+      attributes = set_class.new({ visible: "1", hidden: "2" }, { visible: type, hidden: type }, {}, {})
+
+      assert_equal [:visible], attributes.keys
+      assert attributes.key?(:visible)
+      assert_not attributes.key?(:hidden)
+      assert_equal({ visible: 3 }, attributes.to_hash)
+      assert_equal({ visible: 3 }, attributes.to_h)
+    end
+
     test "uninitialized attributes return false for key?" do
       attributes = attributes_with_uninitialized_key
       assert attributes.key?(:foo)

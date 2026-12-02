@@ -39,10 +39,14 @@ module ActiveModel
       else
         values.keys.union(types.keys, @attributes.keys)
       end
+      return keys.keep_if { |name| self[name].initialized? } unless instance_of?(LazyAttributeSet)
+
       keys.keep_if { |name| (@attributes[name] || default_attribute(name)).initialized? }
     end
 
     def to_hash
+      return super unless instance_of?(LazyAttributeSet)
+
       result = {}
       keys.each do |name|
         attribute = @attributes[name] || self[name]

@@ -45,7 +45,9 @@ module ActiveModel
 
     def keys
       entries = attributes
-      return entries.each_key.select { |name| self[name].initialized? } unless entries.instance_of?(Hash)
+      unless instance_of?(AttributeSet) && entries.instance_of?(Hash)
+        return entries.each_key.select { |name| self[name].initialized? }
+      end
 
       keys = []
       entries.each_pair do |name, attribute|
