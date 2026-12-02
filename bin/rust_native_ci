@@ -12,13 +12,14 @@ run_rake_suites() {
 case "$1" in
   frameworks)
     bundle exec rake activerecord:db:postgresql:rebuild
-    status=0
     run_rake_suites actioncable:test actionmailbox:test actionmailer:test actionpack:test \
-      actiontext:test actionview:test activejob:test activemodel:test activestorage:test activesupport:test || status=1
-    # Guide templates use a separate bundle and may load Ruby's older default SecureRandom first.
-    gem install securerandom --no-document --version '>= 0.3.1'
-    (cd guides && bundle exec rake test) || status=1
-    exit "$status"
+      actiontext:test actionview:test activejob:test activemodel:test activestorage:test activesupport:test
+    ;;
+  guides)
+    # Guide templates use released Rails and can activate default gems before resolving dependencies.
+    gem install rails --version "$(cat RAILS_VERSION)" --no-document
+    cd guides
+    bundle exec rake test
     ;;
   databases)
     bundle exec rake activerecord:db:rebuild

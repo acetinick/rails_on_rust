@@ -16,13 +16,15 @@ jobs:
       fail-fast: false
       matrix:
         ruby: ['3.2', '3.3', '3.4', '4.0']
-        suite: [frameworks, databases, railties]
+        suite: [frameworks, databases, railties, guides]
         shard: [0, 1, 2]
         exclude:
           - { suite: frameworks, shard: 1 }
           - { suite: frameworks, shard: 2 }
           - { suite: databases, shard: 1 }
           - { suite: databases, shard: 2 }
+          - { suite: guides, shard: 1 }
+          - { suite: guides, shard: 2 }
         include:
           - { ruby: '4.0', suite: mariadb, mysql-image: 'mariadb:11.4' }
           - { ruby: '4.0', suite: mysql-5.7, mysql-image: 'mysql:5.7' }
