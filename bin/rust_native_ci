@@ -26,8 +26,11 @@ case "$1" in
   railties|rack-2|rack-3.0|rack-head)
     bundle exec rake activerecord:db:rebuild
     status=0
-    if [[ $1 == rack-* ]]; then
+    if [[ $1 == rack-* && ${RAILTIES_SHARD:-0} == 0 ]]; then
       bundle exec rake actionpack:test || status=1
+    fi
+    if [[ -n ${RAILTIES_SHARD:-} ]]; then
+      export BUILDKITE_PARALLEL_JOB_COUNT=3 BUILDKITE_PARALLEL_JOB="$RAILTIES_SHARD"
     fi
     # Rails' CI supplies a terminal, which the IRB prompt tests expect.
     TERM=xterm-256color script --quiet --return --command 'bundle exec rake railties:test' /dev/null || status=1
