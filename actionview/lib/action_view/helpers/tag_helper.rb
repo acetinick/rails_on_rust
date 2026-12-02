@@ -235,7 +235,6 @@ module ActionView
         def tag_options(options, escape = true) # :nodoc:
           return if options.blank?
           output = +""
-          sep    = " "
           options.each_pair do |key, value|
             next if key.blank?
 
@@ -250,8 +249,7 @@ module ActionView
                 nested_name = Symbol === k ? k.name : k.to_s
                 next if nested_name.blank?
 
-                output << sep
-                output << prefix_tag_option(name, nested_name, v, escape)
+                append_prefix_tag_option(output, name, nested_name, v, escape)
               end
             elsif type == :aria && value.is_a?(Hash)
               value.each_pair do |k, v|
@@ -270,17 +268,12 @@ module ActionView
                   v = v.to_s
                 end
 
-                output << sep
-                output << prefix_tag_option(name, nested_name, v, escape)
+                append_prefix_tag_option(output, name, nested_name, v, escape)
               end
             elsif type == :boolean
-              if value
-                output << sep
-                output << boolean_tag_option(name)
-              end
+              output << " " << name << '="' << name << '"' if value
             elsif !value.nil?
-              output << sep
-              output << tag_option(name, value, escape)
+              append_tag_option(output, name, value, escape)
             end
           end
           output unless output.empty?
@@ -297,11 +290,7 @@ module ActionView
             "<#{name}#{tag_options(options, escape)}#{tag_suffix}".html_safe
           end
 
-          def boolean_tag_option(key)
-            %(#{key}="#{key}")
-          end
-
-          def tag_option(key, value, escape)
+          def append_tag_option(output, key, value, escape)
             key = ERB::Util.xml_name_escape(key) if escape
 
             case value
@@ -315,15 +304,15 @@ module ActionView
             end
             value = value.gsub('"', "&quot;") if value.include?('"')
 
-            %(#{key}="#{value}")
+            output << " " << key << '="' << value << '"'
           end
 
-          def prefix_tag_option(prefix, key, value, escape)
+          def append_prefix_tag_option(output, prefix, key, value, escape)
             key = "#{prefix}-#{key.to_s.dasherize}"
             unless value.is_a?(String) || value.is_a?(Symbol) || value.is_a?(BigDecimal)
               value = value.to_json
             end
-            tag_option(key, value, escape)
+            append_tag_option(output, key, value, escape)
           end
 
           def respond_to_missing?(*args)

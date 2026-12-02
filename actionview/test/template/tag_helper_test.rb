@@ -80,6 +80,14 @@ class TagHelperTest < ActionView::TestCase
     assert_match(/class="elsewhere"/, str)
   end
 
+  def test_tag_options_preserve_order_and_escaping_for_mixed_attributes
+    result = tag.input(id: "profile", required: true, aria: { label: "Résumé & bio" },
+                       data: { settings: { active: true } }, title: 'A "quoted" title')
+
+    assert_equal '<input id="profile" required="required" aria-label="Résumé &amp; bio" data-settings="{&quot;active&quot;:true}" title="A &quot;quoted&quot; title">', result
+    assert_predicate result, :html_safe?
+  end
+
   def test_tag_options_with_array_of_numeric
     str = tag(:input, value: [123, 456])
 
