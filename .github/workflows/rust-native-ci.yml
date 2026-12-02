@@ -103,15 +103,19 @@ jobs:
           bin/rust_native_build
           bundle exec ruby -ractive_support/rust_native -e 'abort "Rust extension unavailable" unless ActiveSupport::RustNative.available?'
       - uses: actions/setup-node@v4
-        if: contains(fromJSON('["railties", "rack-2", "rack-3.0", "rack-head", "javascript"]'), matrix.suite)
+        if: contains(fromJSON('["frameworks", "railties", "rack-2", "rack-3.0", "rack-head", "javascript"]'), matrix.suite)
         with:
           node-version: '24'
       - name: Install JavaScript dependencies
-        if: contains(fromJSON('["railties", "rack-2", "rack-3.0", "rack-head", "javascript"]'), matrix.suite)
+        if: contains(fromJSON('["frameworks", "railties", "rack-2", "rack-3.0", "rack-head", "javascript"]'), matrix.suite)
+        env:
+          SUITE: ${{ matrix.suite }}
         run: |
           npm install --global yarn@1.22.22
           yarn install --frozen-lockfile
-          yarn --cwd railties/test/isolation/assets install
+          case "$SUITE" in
+            railties|rack-*) yarn --cwd railties/test/isolation/assets install ;;
+          esac
       - name: Run Rails suite
         env:
           SUITE: ${{ matrix.suite }}
