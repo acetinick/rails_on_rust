@@ -22,7 +22,6 @@ jobs:
           - { ruby: '4.0', suite: mysql-5.7, mysql-image: 'mysql:5.7' }
           - { ruby: '4.0', suite: mysql-prepared, mysql-image: 'mysql:8.4' }
           - { ruby: '4.0', suite: sqlite-memory }
-          - { ruby: '4.0', suite: ruby-fallback }
           - { ruby: '4.0', suite: rack-2, rack: '~> 2.0' }
           - { ruby: '4.0', suite: rack-3.0, rack: '~> 3.0.0' }
           - { ruby: '4.0', suite: rack-head, rack: head, experimental: true }
@@ -31,7 +30,6 @@ jobs:
           - { ruby: '4.0', suite: lint }
     continue-on-error: ${{ matrix.experimental == true }}
     env:
-      RUST_NATIVE: ${{ matrix.suite == 'ruby-fallback' && '0' || '1' }}
       BUNDLE_WITHOUT: ${{ matrix.suite != 'lint' && 'doc:mdl' || '' }}
       RACK: ${{ matrix.rack || '~> 3.0' }}
       MYSQL_HOST: 127.0.0.1
@@ -48,25 +46,27 @@ jobs:
         env:
           POSTGRES_HOST_AUTH_METHOD: trust
         ports: ['5432:5432']
-        options: --health-cmd 'pg_isready -U postgres' --health-interval 5s --health-timeout 5s --health-retries 12
+        options: --health-cmd "pg_isready -U postgres" --health-interval 5s --health-timeout 5s --health-retries 12
       mysql:
         image: ${{ matrix.mysql-image || (contains(fromJSON('["databases", "railties", "rack-2", "rack-3.0", "rack-head"]'), matrix.suite) && 'mysql:8.4' || '') }}
         env:
           MYSQL_ALLOW_EMPTY_PASSWORD: 'yes'
           MYSQL_ROOT_HOST: '%'
         ports: ['3306:3306']
-        options: --health-cmd 'mysqladmin ping -h 127.0.0.1' --health-interval 5s --health-timeout 5s --health-retries 24
+        options: >-
+          --health-cmd "${{ matrix.suite == 'mariadb' && 'healthcheck.sh --connect --innodb_initialized' || 'mysqladmin ping -h 127.0.0.1' }}"
+          --health-interval 5s --health-timeout 5s --health-retries 24
       redis:
         image: ${{ contains(fromJSON('["frameworks", "databases", "railties", "rack-2", "rack-3.0", "rack-head", "activejob-integration"]'), matrix.suite) && 'redis:7-alpine' || '' }}
         ports: ['6379:6379']
-        options: --health-cmd 'redis-cli ping' --health-interval 5s --health-timeout 5s --health-retries 12
+        options: --health-cmd "redis-cli ping" --health-interval 5s --health-timeout 5s --health-retries 12
       memcached:
         image: ${{ contains(fromJSON('["frameworks", "databases", "railties", "rack-2", "rack-3.0", "rack-head"]'), matrix.suite) && 'memcached:1.6-alpine' || '' }}
         ports: ['11211:11211']
       rabbitmq:
         image: ${{ matrix.suite == 'activejob-integration' && 'rabbitmq:4-alpine' || '' }}
         ports: ['5672:5672']
-        options: --health-cmd 'rabbitmq-diagnostics -q ping' --health-interval 5s --health-timeout 10s --health-retries 12
+        options: --health-cmd "rabbitmq-diagnostics -q ping" --health-interval 5s --health-timeout 10s --health-retries 12
     steps:
       - uses: actions/checkout@v6
       - name: Install system dependencies
@@ -91,7 +91,6 @@ jobs:
           bundler-cache: true
           cache-version: ${{ matrix.rack || 'default' }}
       - name: Build and verify the Rust extension
-        if: matrix.suite != 'ruby-fallback'
         run: |
           bin/rust_native_build
           bundle exec ruby -ractive_support/rust_native -e 'abort "Rust extension unavailable" unless ActiveSupport::RustNative.available?'

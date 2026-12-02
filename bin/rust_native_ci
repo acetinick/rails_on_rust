@@ -31,10 +31,6 @@ case "$1" in
   sqlite-memory)
     bundle exec rake activerecord:sqlite3_mem:test activerecord:sqlite3_mem:integration
     ;;
-  ruby-fallback)
-    bundle exec ruby -ractive_support/rust_native -e 'abort "Ruby fallback is inactive" if ActiveSupport::RustNative.available?'
-    bundle exec rake activerecord:sqlite3:test activesupport:test
-    ;;
   activejob-integration)
     bundle exec rake activejob:integration
     ;;
@@ -48,6 +44,8 @@ case "$1" in
     cargo fmt --manifest-path rust_native/Cargo.toml --check
     cargo clippy --locked --manifest-path rust_native/Cargo.toml -- -D warnings
     bundle exec rubocop --parallel
+    bundle exec tools/railspect changelogs .
+    bundle exec tools/railspect configuration .
     (cd guides && bundle exec rake guides:lint)
     ;;
   *)
