@@ -15,6 +15,8 @@ case "$1" in
     status=0
     run_rake_suites actioncable:test actionmailbox:test actionmailer:test actionpack:test \
       actiontext:test actionview:test activejob:test activemodel:test activestorage:test activesupport:test || status=1
+    # Guide templates use a separate bundle and may load Ruby's older default SecureRandom first.
+    gem install securerandom --no-document --version '>= 0.3.1'
     (cd guides && bundle exec rake test) || status=1
     exit "$status"
     ;;
