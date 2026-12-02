@@ -36,6 +36,7 @@ loading and attribute reads, routed JSON requests, and inflection. Use `--filter
 to select workloads or `--json` to include allocation counts and raw samples.
 
 ```sh
+git fetch https://github.com/rails/rails.git tag v8.1.4.1
 bundle exec ruby --yjit bin/rust_native_benchmark --compare
 ```
 
