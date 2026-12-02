@@ -69,21 +69,26 @@ if ref = options[:compare]
     system("git", "-C", checkout, "archive", "--format=tar", "--output", archive, revision, exception: true)
     system("tar", "-xf", archive, "-C", baseline, exception: true)
 
-    # Alternate order to limit timing drift, and load each checkout with its own bundle.
-    %w(upstream native native upstream).each do |mode|
-      source = mode == "native" ? checkout : baseline
-      environment = bundle_environment.merge("BUNDLE_GEMFILE" => File.join(source, "Gemfile"))
-      output, status = Bundler.with_unbundled_env do
-        Open3.capture2(environment, *args, chdir: source)
+    Bundler.with_unbundled_env do
+      upstream_environment = bundle_environment.merge("BUNDLE_GEMFILE" => File.join(baseline, "Gemfile"))
+      unless system(upstream_environment, RbConfig.ruby, "-S", "bundle", "check", chdir: baseline, out: File::NULL)
+        system(upstream_environment, RbConfig.ruby, "-S", "bundle", "install", chdir: baseline, out: $stderr, exception: true)
       end
-      abort "Benchmark failed for #{mode}" unless status.success?
-      sample = JSON.parse(output)
-      expected_path = File.join(source, "activerecord")
-      unless sample.fetch("native") == (mode == "native") && sample.fetch("yjit") == yjit &&
-          File.identical?(sample.fetch("active_record_path"), expected_path)
-        abort "Benchmark process used an unexpected Rails checkout, native extension, or YJIT mode"
+
+      # Alternate order to limit timing drift, and load each checkout with its own bundle.
+      %w(upstream native native upstream).each do |mode|
+        source = mode == "native" ? checkout : baseline
+        environment = bundle_environment.merge("BUNDLE_GEMFILE" => File.join(source, "Gemfile"))
+        output, status = Open3.capture2(environment, *args, chdir: source)
+        abort "Benchmark failed for #{mode}" unless status.success?
+        sample = JSON.parse(output)
+        expected_path = File.join(source, "activerecord")
+        unless sample.fetch("native") == (mode == "native") && sample.fetch("yjit") == yjit &&
+            File.identical?(sample.fetch("active_record_path"), expected_path)
+          abort "Benchmark process used an unexpected Rails checkout, native extension, or YJIT mode"
+        end
+        runs.fetch(mode) << sample
       end
-      runs.fetch(mode) << sample
     end
   end
 

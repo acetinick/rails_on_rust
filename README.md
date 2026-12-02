@@ -27,30 +27,62 @@ Rails loads the required extension at startup. The individual native paths
 use Rails' Ruby implementations for inputs that need custom Ruby behavior,
 including custom deserializers and configured acronym rules.
 
-## Measure the native paths
+## What changed
+
+- **Active Record result hashes.** Rust reads the adapter rows in batches. For
+  narrow results, it inserts each row's key-value pairs together and avoids
+  creating a Ruby transform block per row. Wider results use a Rust callback
+  with Rails' existing hash transformation.
+- **Active Record integer projections.** For batches of already-decoded
+  integers and SQL nulls, Rust preserves the returned values and skips repeated
+  identity deserialization. Multi-column projections still return independent
+  row arrays. Other values and custom types use Rails' deserializers.
+- **Active Support inflection.** Rust converts ASCII CamelCase and namespace
+  separators in one pass when the application uses the default acronym rules.
+- **Active Model attribute enumeration.** A single Ruby array union combines
+  attribute keys while preserving their order. This reduces allocations when
+  reading all the attributes of a hydrated model.
+
+## Benchmarks
 
 From the checkout, install the development dependencies and build the extension.
-The benchmark compares this checkout with upstream Rails 8.1.4.1 in separate
-processes and reports median timings. It measures database projections, model
-loading and attribute reads, routed JSON requests, and inflection. Use `--filter`
-to select workloads or `--json` to include allocation counts and raw samples.
+The comparison resolves the upstream tag, prepares its dependencies, and runs
+both checkouts with the same Ruby and YJIT settings. Use `--filter` to select
+workloads or `--json` to save timings and allocation counts from each process.
 
 ```sh
 git fetch https://github.com/rails/rails.git tag v8.1.4.1
 bundle exec ruby --yjit bin/rust_native_benchmark --compare
+bundle exec ruby --yjit bin/rust_native_benchmark --compare --filter 'GET |pluck' --json
 ```
 
-Median times from an Apple Silicon macOS run with CRuby 4.0.5 and YJIT enabled.
+The December 2, 2026 run used Apple Silicon macOS, CRuby 4.0.5 with YJIT, and
+SQLite in memory. Each process warms up the workloads and takes five samples.
+The comparison alternates between fresh processes and reports the median per
+operation. The two HTTP workloads exercise Rails routing, controller rendering,
+Active Record, and JSON in-process. Allocations count Ruby objects per operation.
 
-| Workload | Rails 8.1.4.1 | Rails on Rust |
-| --- | ---: | ---: |
-| Convert 1,000 four-column rows to hashes | 108 µs | 72 µs |
-| Run a SQLite query and convert 1,000 rows to hashes | 290 µs | 266 µs |
-| Pluck two integer columns across 1,000 rows | 187 µs | 127 µs |
-| Serve a JSON inventory request using that projection | 224 µs | 164 µs |
-| Serve a JSON catalog request with 100 hydrated models | 1,090 µs | 1,029 µs |
-| Load 1,000 full Active Record models | 823 µs | 869 µs |
-| Convert four ASCII CamelCase names to snake case | 3.06 µs | 0.59 µs |
+| Workload | Rails 8.1.4.1 (µs) | Rails on Rust (µs) | Time change | Allocations (Rails → fork) |
+| --- | ---: | ---: | ---: | ---: |
+| Convert one eight-column row to a hash | 0.666 | 0.679 | +2.0% | 4 → 4 |
+| Convert 16 eight-column rows to hashes | 3.35 | 2.78 | −17.0% | 19 → 38 |
+| Convert 1,000 four-column rows to hashes | 108.47 | 71.63 | −34.0% | 1,003 → 1,007 |
+| Convert 1,000 twelve-column rows to hashes | 311.55 | 193.42 | −37.9% | 1,003 → 2,006 |
+| Convert 1,000 thirty-two-column rows to hashes | 657.58 | 436.78 | −33.6% | 1,003 → 2,006 |
+| Run a SQLite query and convert 1,000 rows to hashes | 290.49 | 266.17 | −8.4% | 3,034 → 3,038 |
+| Pluck two integer columns across 1,000 rows | 187.31 | 126.89 | −32.3% | 2,079 → 2,088 |
+| Load 1,000 full Active Record models | 822.88 | 869.47 | +5.7% | 15,078 → 15,078 |
+| Load 1,000 models with four selected columns | 412.10 | 420.76 | +2.1% | 8,085 → 8,085 |
+| Load 1,000 models and read four typed fields each | 1,468.37 | 1,515.46 | +3.2% | 19,079 → 19,079 |
+| Load 1,000 models and read all attributes | 5,613.40 | 5,211.98 | −7.2% | 45,079.5 → 43,079.5 |
+| `GET /inventory` with 1,000 projected rows and JSON | 224.03 | 164.49 | −26.6% | 2,219 → 2,228 |
+| `GET /products` with 100 hydrated models and JSON | 1,089.88 | 1,029.48 | −5.5% | 5,377 → 5,177 |
+| Convert four ASCII CamelCase names to snake case | 3.060 | 0.586 | −80.8% | 22 → 4 |
+| Run `underscore` on a snake_case name | 0.057 | 0.060 | +5.2% | 1 → 1 |
+
+For performance changes, update the description and rerun the comparison on the
+same runtime. Record elapsed time and allocations for the affected workload and
+any end-to-end workloads it changes.
 
 ## Framework CI
 
