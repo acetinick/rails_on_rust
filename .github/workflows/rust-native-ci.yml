@@ -114,7 +114,11 @@ jobs:
       # Some Railties tests launch generated apps outside the framework bundle.
       - name: Install gems for isolated app tests
         if: matrix.suite == 'railties' || startsWith(matrix.suite, 'rack-')
-        run: bundle install --jobs 4
+        env:
+          SUITE: ${{ matrix.suite }}
+        run: |
+          bundle install --jobs 4
+          if [ "$SUITE" = rack-head ]; then gem install rack --version '~> 3.0' --no-document; fi
       - name: Build and verify the Rust extension
         run: |
           bin/rust_native_build
