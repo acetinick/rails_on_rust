@@ -135,6 +135,19 @@ module ActiveModel
       assert_equal [:foo], attributes.keys
     end
 
+    test "keys of a materialized set retain order and skip uninitialized attributes" do
+      type = Type::Integer.new
+      attributes = AttributeSet.new({
+        last: Attribute.from_database(:last, "2", type),
+        omitted: Attribute.uninitialized(:omitted, type),
+        first: Attribute.from_database(:first, "1", type),
+        null: Attribute.from_database(:null, nil, type),
+      })
+
+      assert_equal [:last, :first, :null], attributes.keys
+      assert_equal({ last: 2, first: 1, null: nil }, attributes.to_h)
+    end
+
     test "uninitialized attributes return false for key?" do
       attributes = attributes_with_uninitialized_key
       assert attributes.key?(:foo)

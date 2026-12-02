@@ -39,7 +39,7 @@ module ActiveModel
       else
         values.keys.union(types.keys, @attributes.keys)
       end
-      keys.keep_if { |name| self[name].initialized? }
+      keys.keep_if { |name| (@attributes[name] || default_attribute(name)).initialized? }
     end
 
     def to_hash

@@ -44,7 +44,14 @@ module ActiveModel
     alias :include? :key?
 
     def keys
-      attributes.each_key.select { |name| self[name].initialized? }
+      entries = attributes
+      return entries.each_key.select { |name| self[name].initialized? } unless entries.instance_of?(Hash)
+
+      keys = []
+      entries.each_pair do |name, attribute|
+        keys << name if (attribute || default_attribute(name)).initialized?
+      end
+      keys
     end
 
     def fetch_value(name, &block)
