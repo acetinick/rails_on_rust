@@ -16,8 +16,15 @@ case "$1" in
       actiontext:test actionview:test activejob:test activemodel:test activestorage:test activesupport:test
     ;;
   guides)
-    # Guide templates use released Rails and can activate default gems before resolving dependencies.
-    gem install rails --version "$(cat RAILS_VERSION)" --no-document
+    # Resolve released Rails with the same Bundler settings as the inline
+    # templates so Ruby can find those default-gem versions before setup.
+    (
+      guide_bundle=$(mktemp -d)
+      trap 'rm -rf -- "$guide_bundle"' EXIT
+      cd "$guide_bundle"
+      printf '%s\n' 'source "https://rubygems.org"' 'gem "rails"' > Gemfile
+      BUNDLE_PATH__SYSTEM=true bundle install --jobs 4
+    )
     cd guides
     bundle exec rake test
     ;;
