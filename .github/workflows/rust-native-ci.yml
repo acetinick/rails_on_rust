@@ -111,7 +111,7 @@ jobs:
       - uses: ruby/setup-ruby@v1
         with:
           ruby-version: ${{ matrix.ruby }}
-          bundler: ${{ matrix.suite == 'guides' && matrix.ruby == '3.2' && '2.7.2' || 'default' }}
+          bundler: ${{ matrix.suite == 'guides' && matrix.ruby == '3.2' && '2.7.2' || 'Gemfile.lock' }}
           bundler-cache: ${{ matrix.suite != 'railties' && !startsWith(matrix.suite, 'rack-') }}
           cache-version: ${{ matrix.rack || 'default' }}
       # Some Railties tests launch generated apps outside the framework bundle.
