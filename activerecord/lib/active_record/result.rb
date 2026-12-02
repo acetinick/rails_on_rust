@@ -1,5 +1,7 @@
 # frozen_string_literal: true
 
+require "active_support/rust_native"
+
 module ActiveRecord
   ###
   # = Active Record \Result
@@ -261,13 +263,22 @@ module ActiveRecord
       def hash_rows
         # We use transform_values to rows.
         # This is faster because we avoid any reallocs and avoid hashing entirely.
-        @hash_rows ||= @rows.map do |row|
+        @hash_rows ||= (native_hash_rows if ActiveSupport::RustNative.available?) || @rows.map do |row|
           column_indexes.transform_values { |index| row[index] }
         end
       end
 
+      def native_hash_rows
+        if instance_of?(Result)
+          ActiveSupport::RustNative.hash_rows(@rows) do
+            column_indexes if method(:column_indexes).unbind == COLUMN_INDEXES_METHOD
+          end
+        end
+      end
+
+      COLUMN_INDEXES_METHOD = instance_method(:column_indexes)
       EMPTY_ARRAY = [].freeze
       EMPTY_HASH = {}.freeze
-      private_constant :EMPTY_ARRAY, :EMPTY_HASH
+      private_constant :COLUMN_INDEXES_METHOD, :EMPTY_ARRAY, :EMPTY_HASH
   end
 end

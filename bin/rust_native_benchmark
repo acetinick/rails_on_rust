@@ -1,0 +1,49 @@
+#!/usr/bin/env ruby
+# frozen_string_literal: true
+
+require "active_record"
+require "active_support/inflector"
+
+native = ActiveSupport::RustNative.available?
+yjit = defined?(RubyVM::YJIT) && RubyVM::YJIT.enabled?
+puts "#{RUBY_DESCRIPTION} | Rust #{native ? 'enabled' : 'disabled'} | YJIT #{yjit ? 'enabled' : 'disabled'}"
+
+def measure(label, iterations, &work)
+  [iterations / 5, 200].min.times(&work)
+  samples = Array.new(5) do
+    GC.start
+    start = Process.clock_gettime(Process::CLOCK_MONOTONIC)
+    iterations.times(&work)
+    (Process.clock_gettime(Process::CLOCK_MONOTONIC) - start) * 1_000_000 / iterations
+  end
+  printf "%<label>-44s %<time>9.2f µs/op\n", label: label, time: samples.sort.fetch(2)
+end
+
+[[1, 8], [16, 8], [1_000, 4], [1_000, 12], [1_000, 32]].each do |row_count, width|
+  columns = Array.new(width) { |index| "column_#{index}".freeze }.freeze
+  rows = Array.new(row_count) { |row| Array.new(width) { |column| row + column } }
+  measure("Result#to_a (#{row_count} rows × #{width} columns)", 200_000 / row_count) do
+    ActiveRecord::Result.new(columns, rows).to_a
+  end
+end
+
+ActiveRecord::Base.establish_connection(adapter: "sqlite3", database: ":memory:")
+ActiveRecord::Base.with_connection do |connection|
+  connection.execute("CREATE TABLE rust_native_benchmark (id INTEGER, name TEXT, score INTEGER, active INTEGER)")
+  connection.execute(<<~SQL)
+    WITH RECURSIVE seq(id) AS (SELECT 1 UNION ALL SELECT id + 1 FROM seq WHERE id < 1000)
+    INSERT INTO rust_native_benchmark SELECT id, 'name-' || id, id * 2, id % 2 FROM seq
+  SQL
+
+  measure("SQLite SELECT + Result#to_a (1,000 rows)", 150) do
+    connection.select_all("SELECT id, name, score, active FROM rust_native_benchmark").to_a
+  end
+end
+
+names = %w[Account App::Billing::InvoiceLine HTML5Parser Admin::SSLError]
+measure("Inflector.underscore (4 CamelCase names)", 100_000) do
+  names.each { |name| ActiveSupport::Inflector.underscore(name) }
+end
+measure("Inflector.underscore (snake_case)", 400_000) do
+  ActiveSupport::Inflector.underscore("already_underscored")
+end

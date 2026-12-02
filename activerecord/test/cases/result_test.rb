@@ -29,6 +29,43 @@ module ActiveRecord
       ], result.to_a
     end
 
+    test "to_a preserves duplicate columns, short rows, and object identity in large results" do
+      value = Object.new
+      rows = Array.new(32) { ["ignored", value] }
+      result = Result.new(["duplicate", "duplicate", "missing"], rows)
+
+      hashes = result.to_a
+      assert_equal Array.new(32) { { "duplicate" => value, "missing" => nil } }, hashes
+      assert_equal ["duplicate", "missing"], hashes.first.keys
+      assert_same value, hashes.first["duplicate"]
+      assert_same result.columns.first, hashes.first.keys.first
+      assert_same hashes, result.to_a
+      assert_not_same hashes.first, hashes.last
+      assert_not hashes.first.frozen?
+      assert_not_same hashes, result.dup.to_a
+    end
+
+    test "to_a dispatches custom row indexers in input order" do
+      requested_indexes = []
+      row = ["unused", "unused"]
+      row.define_singleton_method(:[]) do |index|
+        requested_indexes << index
+        index * 2
+      end
+      rows = [row] + Array.new(31) { [2, 4] }
+
+      assert_equal [{ "first" => 0, "second" => 2 }] + Array.new(31) { { "first" => 2, "second" => 4 } },
+        Result.new(%w(first second), rows).to_a
+      assert_equal [0, 1], requested_indexes
+    end
+
+    test "to_a dispatches custom row collection mapping" do
+      rows = Array.new(32) { [1] }
+      rows.define_singleton_method(:map) { |&block| [block.call([2])] }
+
+      assert_equal [{ "value" => 2 }], Result.new(["value"], rows).to_a
+    end
+
     test "first returns first row as a hash" do
       assert_equal(
         { "col_1" => "row 1 col 1", "col_2" => "row 1 col 2" }, result.first)

@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require "active_support/inflections"
+require "active_support/rust_native"
 
 module ActiveSupport
   # = Active Support \Inflector
@@ -17,6 +18,9 @@ module ActiveSupport
   # than English, please correct or add them yourself (explained below).
   module Inflector
     extend self
+
+    DEFAULT_ACRONYMS_UNDERSCORE_REGEX = Inflections.new.acronyms_underscore_regex
+    private_constant :DEFAULT_ACRONYMS_UNDERSCORE_REGEX
 
     # Returns the plural form of the word in the string.
     #
@@ -98,7 +102,13 @@ module ActiveSupport
     #   camelize(underscore('SSLError'))  # => "SslError"
     def underscore(camel_cased_word)
       return camel_cased_word.to_s.dup unless /[A-Z-]|::/.match?(camel_cased_word)
-      word = camel_cased_word.to_s.gsub("::", "/")
+      word = camel_cased_word.to_s
+      if RustNative.available? && inflections.acronyms_underscore_regex == DEFAULT_ACRONYMS_UNDERSCORE_REGEX
+        if underscored = RustNative.underscore_ascii(word)
+          return underscored
+        end
+      end
+      word = word.gsub("::", "/")
       word.gsub!(inflections.acronyms_underscore_regex) { "#{$1 && '_' }#{$2.downcase}" }
       word.gsub!(/(?<=[A-Z])(?=[A-Z][a-z])|(?<=[a-z\d])(?=[A-Z])/, "_")
       word.tr!("-", "_")

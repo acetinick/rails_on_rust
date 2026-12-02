@@ -17,5 +17,7 @@ node_modules/
 package-lock.json
 pkg/
 /tmp/
+/rust_native/target/
+/activesupport/lib/active_support/rust_native/
 /yarn-error.log
 /test-reports/

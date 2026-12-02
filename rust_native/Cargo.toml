@@ -1,0 +1,17 @@
+[package]
+name = "rust_native"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.85"
+publish = false
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+magnus = { version = "0.9.4", default-features = false, features = ["rb-sys"] }
+rb-sys = "0.9"
+
+[profile.release]
+# Rust's post-link strip can misalign Mach-O string tables on newer macOS.
+strip = "none"

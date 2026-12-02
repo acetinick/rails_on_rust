@@ -1,0 +1,41 @@
+#!/usr/bin/env ruby
+# frozen_string_literal: true
+
+require "fileutils"
+require "rbconfig"
+require "tmpdir"
+
+abort "The Rust extension requires CRuby 3.2 or newer" unless RUBY_ENGINE == "ruby" && Gem::Version.new(RUBY_VERSION) >= Gem::Version.new("3.2")
+
+config = RbConfig::CONFIG
+case config.fetch("host_os")
+when /darwin/
+  library = "librust_native.dylib"
+  linker_args = %w(-- -C link-arg=-Wl,-undefined,dynamic_lookup)
+when /linux/
+  library = "librust_native.so"
+  linker_args = []
+else
+  abort "The Rust extension build supports macOS and Linux"
+end
+
+root = File.expand_path("..", __dir__)
+abi = File.join(config.fetch("ruby_version"), config.fetch("arch"))
+target = File.join(root, "tmp/rust_native", abi)
+manifest = File.join(root, "rust_native/Cargo.toml")
+destination = File.join(root, "activesupport/lib/active_support/rust_native", abi)
+
+system({ "RUBY" => RbConfig.ruby }, "cargo", "rustc", "--locked", "--release", "--manifest-path", manifest,
+  "--target-dir", target, *linker_args, exception: true)
+
+FileUtils.mkdir_p(destination)
+installed = File.join(destination, "rust_native.#{config.fetch('DLEXT')}")
+Dir.mktmpdir("rust_native", destination) do |directory|
+  staged = File.join(directory, File.basename(installed))
+  FileUtils.copy_file(File.join(target, "release", library), staged)
+  File.chmod(0o755, staged)
+  system(RbConfig.ruby, "-e", "module ActiveSupport; module RustNative; end; end; require ARGV.fetch(0)",
+    staged, exception: true)
+  File.rename(staged, installed)
+end
+puts installed

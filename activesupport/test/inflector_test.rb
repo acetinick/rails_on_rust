@@ -316,6 +316,26 @@ class InflectorTest < ActiveSupport::TestCase
     end
   end
 
+  def test_underscore_preserves_common_ascii_encodings
+    [Encoding::UTF_8, Encoding::US_ASCII, Encoding::ASCII_8BIT].each do |encoding|
+      input = "Rails2:::HTML5Parser-Node".encode(encoding).freeze
+      underscored = ActiveSupport::Inflector.underscore(input)
+
+      assert_equal "rails2/:html5_parser_node", underscored
+      assert_equal encoding, underscored.encoding
+      assert_not underscored.frozen?
+    end
+  end
+
+  def test_underscore_lowercases_non_ascii_letters_and_uses_acronym_rules
+    assert_equal "déjà/vu", ActiveSupport::Inflector.underscore("Déjà::Vu")
+    assert_equal "xmlhttp", ActiveSupport::Inflector.underscore("XMLHTTP")
+
+    ActiveSupport::Inflector.inflections { |inflect| inflect.acronym("HTTP") }
+
+    assert_equal "xml_http", ActiveSupport::Inflector.underscore("XMLHTTP")
+  end
+
   def test_demodulize
     assert_equal "Account", ActiveSupport::Inflector.demodulize("MyApplication::Billing::Account")
     assert_equal "Account", ActiveSupport::Inflector.demodulize("Account")

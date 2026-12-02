@@ -17,7 +17,9 @@ Gem::Specification.new do |s|
   s.email    = "david@loudthinking.com"
   s.homepage = "https://rubyonrails.org"
 
-  s.files        = Dir["CHANGELOG.md", "MIT-LICENSE", "README.rdoc", "lib/**/*"]
+  s.files = Dir["CHANGELOG.md", "MIT-LICENSE", "README.rdoc", "lib/**/*"].reject do |file|
+    file.start_with?("lib/active_support/rust_native/")
+  end
   s.require_path = "lib"
 
   s.rdoc_options.concat ["--encoding",  "UTF-8"]
