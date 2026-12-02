@@ -108,6 +108,9 @@ require "active_support/inflector"
 require "action_controller/api"
 require "rack/mock"
 
+# Match the defaults of a newly generated Rails application.
+ActiveRecord.marshalling_format_version = 7.1
+
 module RustNativeBenchmark
   class Product < ActiveRecord::Base
     self.table_name = "rust_native_benchmark_products"
@@ -118,6 +121,10 @@ module RustNativeBenchmark
   class ProductsController < ActionController::API
     def index
       render json: Product.catalog_page
+    end
+
+    def inventory
+      render json: Product.order(:id).pluck(:id, :stock)
     end
   end
 end
@@ -190,12 +197,20 @@ ActiveRecord::Base.uncached do
   end
 
   routes = ActionDispatch::Routing::RouteSet.new
-  routes.draw { get "/products", to: RustNativeBenchmark::ProductsController.action(:index) }
+  routes.draw do
+    get "/products", to: RustNativeBenchmark::ProductsController.action(:index)
+    get "/inventory", to: RustNativeBenchmark::ProductsController.action(:inventory)
+  end
   requests = Rack::MockRequest.new(routes)
   response = requests.get("/products")
   catalog = JSON.parse(response.body)
   abort "Invalid catalog response" unless response.status == 200 && catalog.length == 100 && catalog.first.fetch("name") == "Product 998"
   benchmark.call("GET /products (100 models + JSON)", 150) { requests.get("/products") }
+
+  response = requests.get("/inventory")
+  inventory = JSON.parse(response.body)
+  abort "Invalid inventory response" unless response.status == 200 && inventory.length == 1_000 && inventory.last == [1_000, 19]
+  benchmark.call("GET /inventory (1,000-row integer projection + JSON)", 150) { requests.get("/inventory") }
 end
 
 names = %w[Account App::Billing::InvoiceLine HTML5Parser Admin::SSLError]

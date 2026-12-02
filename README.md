@@ -1,17 +1,17 @@
-# rust_native
+# Rails on Rust
 
-rust_native is a Rails 8.1.4.1 fork with a required Rust extension. It accelerates
-Active Record's conversion of query results to hashes and integer `pluck`
-projections, as well as Active Support's ASCII `underscore` inflection.
+Rails on Rust is a Rails 8.1.4.1 fork with the required `rust_native` extension.
+It accelerates Active Record's conversion of query results to hashes and integer
+`pluck` projections, as well as Active Support's ASCII `underscore` inflection.
 Applications use the standard Rails DSL, generators, and database adapters.
 
-## Use rust_native in a Rails app
+## Use the fork in a Rails app
 
 Set the application's Rails source in its `Gemfile` and run `bundle install`.
 Bundler builds the extension for the app's Ruby when installing from GitHub.
 
 ```ruby
-gem "rails", github: "acetinick/rust_native", branch: "rust-native"
+gem "rails", github: "acetinick/rails_on_rust", branch: "rust-native"
 ```
 
 The build requires CRuby 3.2 or newer, Rust 1.85 or newer, and libclang. Set
@@ -32,12 +32,30 @@ including custom deserializers and configured acronym rules.
 From the checkout, install the development dependencies and build the extension.
 The benchmark compares this checkout with upstream Rails 8.1.4.1 in separate
 processes and reports median timings. It measures database projections, model
-loading and attribute reads, a routed JSON request, and inflection. Use `--filter`
+loading and attribute reads, routed JSON requests, and inflection. Use `--filter`
 to select workloads or `--json` to include allocation counts and raw samples.
 
 ```sh
 bundle exec ruby --yjit bin/rust_native_benchmark --compare
 ```
+
+Median times from an Apple Silicon macOS run with CRuby 4.0.5 and YJIT enabled.
+
+| Workload | Rails 8.1.4.1 | Rails on Rust |
+| --- | ---: | ---: |
+| Convert 1,000 four-column rows to hashes | 108 µs | 72 µs |
+| Run a SQLite query and convert 1,000 rows to hashes | 290 µs | 266 µs |
+| Pluck two integer columns across 1,000 rows | 187 µs | 127 µs |
+| Serve a JSON inventory request using that projection | 224 µs | 164 µs |
+| Serve a JSON catalog request with 100 hydrated models | 1,090 µs | 1,029 µs |
+| Load 1,000 full Active Record models | 823 µs | 869 µs |
+| Convert four ASCII CamelCase names to snake case | 3.06 µs | 0.59 µs |
+
+## Framework CI
+
+GitHub Actions runs the Rails framework and database adapter suites on CRuby
+3.2 through 4.0, plus Rack variants, lint, browser tests, and generated app
+checks. [View CI runs](https://github.com/acetinick/rails_on_rust/actions/workflows/rust-native-ci.yml)
 
 ## Welcome to Rails
 

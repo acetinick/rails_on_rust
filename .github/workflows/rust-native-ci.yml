@@ -25,7 +25,7 @@ jobs:
           - { ruby: '4.0', suite: rack-2, rack: '~> 2.0' }
           - { ruby: '4.0', suite: rack-3.0, rack: '~> 3.0.0' }
           - { ruby: '4.0', suite: rack-head, rack: head, experimental: true }
-          - { ruby: '4.0', suite: activejob-integration, experimental: true }
+          - { ruby: '4.0', suite: activejob-integration }
           - { ruby: '4.0', suite: javascript }
           - { ruby: '4.0', suite: lint }
     continue-on-error: ${{ matrix.experimental == true }}

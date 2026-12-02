@@ -34,7 +34,11 @@ module ActiveModel
     end
 
     def keys
-      keys = values.keys | types.keys | @attributes.keys
+      keys = if @attributes.empty?
+        values.keys | types.keys
+      else
+        values.keys.union(types.keys, @attributes.keys)
+      end
       keys.keep_if { |name| self[name].initialized? }
     end
 
